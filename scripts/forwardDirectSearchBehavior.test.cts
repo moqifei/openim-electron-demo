@@ -18,9 +18,25 @@ assert.match(chooseBox, /<ForwardSearchList/);
 assert.match(forwardModal, /forwardSearch/);
 assert.match(forwardSearchList, /inputRef\.current\?\.focus/);
 assert.match(forwardSearchList, /searchADMembers/);
+assert.match(forwardSearchList, /getADDepartmentList/);
+assert.match(
+  forwardSearchList,
+  /const \[departmentNames, setDepartmentNames\] = useState<Record<string, string>>\(\{\}\)/,
+);
+assert.match(
+  forwardSearchList,
+  /departmentName: resolveDepartmentName\(member, departmentNames\)/,
+);
+assert.match(
+  forwardSearchList,
+  /member\.departmentName.*departmentNames\[member\.departmentID\].*parseDepartmentDN/s,
+);
 assert.match(forwardSearchList, /searchAgents/);
 assert.match(forwardSearchList, /groupList/);
-assert.match(forwardSearchList, /filterByFuzzyPinyin\(mapMembers\(memberResponse\), query\)/);
+assert.match(
+  forwardSearchList,
+  /filterByFuzzyPinyin\(\s*mapMembers\(memberResponse, departmentNames\),\s*query,\s*\)/,
+);
 assert.match(forwardSearchList, /filterByFuzzyPinyin\(mapAgents\(agentResponse\), query\)/);
 assert.match(
   forwardSearchList,

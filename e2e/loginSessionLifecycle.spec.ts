@@ -33,12 +33,10 @@ test("does not send a previous server token with an anonymous login request", ()
   expect(request).toContain("if (!isLoginRequest(config.url))");
 });
 
-test("finishes and releases the previous SDK session before returning to login", async () => {
+test("returns to login after server revocation without waiting for or uninitializing the SDK", async () => {
   const calls: string[] = [];
   let finishSdkLogout!: () => void;
-  let finishSdkUninit!: () => void;
   const sdkLogout = new Promise<void>((resolve) => (finishSdkLogout = resolve));
-  const sdkUninit = new Promise<void>((resolve) => (finishSdkUninit = resolve));
   const state = {
     getState: () => ({ clearContactStore: () => calls.push("clear contacts") }),
   };
@@ -63,10 +61,6 @@ test("finishes and releases the previous SDK session before returning to login",
         logout: () => {
           calls.push("sdk logout");
           return sdkLogout;
-        },
-        unInitSDK: () => {
-          calls.push("sdk uninit");
-          return sdkUninit;
         },
       },
     },
@@ -100,24 +94,22 @@ test("finishes and releases the previous SDK session before returning to login",
     getState: () => { userLogout: (force: boolean, manual: boolean) => Promise<void> };
   };
 
-  const logout = userStore.getState().userLogout(false, true);
+  let completed = false;
+  const logout = userStore.getState().userLogout(false, true).then(() => {
+    completed = true;
+  });
   await new Promise(setImmediate);
-  expect(calls).toEqual(["server logout", "sdk logout"]);
-
-  finishSdkLogout();
-  await new Promise(setImmediate);
-  expect(calls).toEqual(["server logout", "sdk logout", "sdk uninit"]);
-
-  finishSdkUninit();
-  await logout;
+  expect(completed).toBe(true);
   expect(calls).toEqual([
     "server logout",
     "sdk logout",
-    "sdk uninit",
     "manual logout",
     "clear profile",
     "clear contacts",
     "clear conversations",
     "navigate",
   ]);
+
+  finishSdkLogout();
+  await logout;
 });

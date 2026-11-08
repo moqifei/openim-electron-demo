@@ -3,7 +3,12 @@ import { Empty, Input, InputRef, Spin } from "antd";
 import { useEffect, useRef, useState } from "react";
 
 import { type AgentInfo, searchAgents } from "@/api/login";
-import { searchADMembers, type SearchADMembersResp } from "@/api/organization";
+import {
+  type ADDepartmentMemberInfo,
+  getADDepartmentList,
+  searchADMembers,
+  type SearchADMembersResp,
+} from "@/api/organization";
 import { useContactStore } from "@/store/contact";
 import { filterByFuzzyPinyin } from "@/utils/pinyin";
 
@@ -23,15 +28,32 @@ const unwrapApiResponse = <T extends object>(
   return "data" in response ? response.data : response;
 };
 
+const parseDepartmentDN = (departmentID: string): string => {
+  for (const part of departmentID.split(",")) {
+    const value = part.trim();
+    if (value.toLowerCase().startsWith("ou=")) return value.substring(3);
+  }
+  return "";
+};
+
+const resolveDepartmentName = (
+  member: ADDepartmentMemberInfo,
+  departmentNames: Record<string, string>,
+): string =>
+  member.departmentName?.trim() ||
+  departmentNames[member.departmentID] ||
+  parseDepartmentDN(member.departmentID || "");
+
 const mapMembers = (
   response: ApiResponse<SearchADMembersResp> | null,
+  departmentNames: Record<string, string>,
 ): CheckListItem[] => {
   const body = unwrapApiResponse(response);
   return (body?.members || []).map((member) => ({
     userID: member.userID || member.username,
     nickname: member.nickname || member.displayName || member.username,
     faceURL: member.faceURL || member.avatar || "",
-    departmentName: member.departmentName || "",
+    departmentName: resolveDepartmentName(member, departmentNames),
     position: member.position || "",
   }));
 };
@@ -52,11 +74,36 @@ const ForwardSearchList = ({ checkClick, isChecked }: ForwardSearchListProps) =>
   const [keyword, setKeyword] = useState("");
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState<CheckListItem[]>([]);
+  const [departmentNames, setDepartmentNames] = useState<Record<string, string>>({});
   const groupList = useContactStore((state) => state.groupList);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => inputRef.current?.focus());
     return () => cancelAnimationFrame(frame);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    void getADDepartmentList()
+      .then((response) => {
+        const departments = unwrapApiResponse(response)?.departments || [];
+        const nextDepartmentNames = departments.reduce<Record<string, string>>(
+          (names, department) => {
+            if (department.departmentID && department.name) {
+              names[department.departmentID] = department.name;
+            }
+            return names;
+          },
+          {},
+        );
+        if (!cancelled) setDepartmentNames(nextDepartmentNames);
+      })
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -80,7 +127,10 @@ const ForwardSearchList = ({ checkClick, isChecked }: ForwardSearchListProps) =>
       ]).then(async ([memberResponse, agentResponse]) => {
         if (requestId !== requestIdRef.current) return;
 
-        let people = filterByFuzzyPinyin(mapMembers(memberResponse), query);
+        let people = filterByFuzzyPinyin(
+          mapMembers(memberResponse, departmentNames),
+          query,
+        );
         const groups: CheckListItem[] = filterByFuzzyPinyin(
           groupList.map((group) => ({
             ...group,
@@ -106,7 +156,10 @@ const ForwardSearchList = ({ checkClick, isChecked }: ForwardSearchListProps) =>
           if (requestId !== requestIdRef.current) return;
 
           if (fallbackMemberResponse) {
-            people = filterByFuzzyPinyin(mapMembers(fallbackMemberResponse), query);
+            people = filterByFuzzyPinyin(
+              mapMembers(fallbackMemberResponse, departmentNames),
+              query,
+            );
           }
           if (fallbackAgentResponse) {
             agents = filterByFuzzyPinyin(mapAgents(fallbackAgentResponse), query);
@@ -129,7 +182,7 @@ const ForwardSearchList = ({ checkClick, isChecked }: ForwardSearchListProps) =>
     }, 300);
 
     return () => window.clearTimeout(timer);
-  }, [groupList, keyword]);
+  }, [departmentNames, groupList, keyword]);
 
   return (
     <div className="flex h-full flex-col">
