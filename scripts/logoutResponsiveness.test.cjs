@@ -7,10 +7,11 @@ const userStore = fs.readFileSync(
   "utf8",
 );
 
-assert.ok(userStore.includes("await logoutSession()"));
+assert.ok(userStore.includes("const serverLogout = logoutSession()"));
+assert.ok(userStore.includes("await serverLogout"));
 assert.ok(!userStore.includes("await IMSDK.logout()"));
 assert.ok(
-  userStore.includes("void IMSDK.logout().catch"),
+  userStore.includes("void startIMSDKLogout("),
   "SDK logout must not delay local logout after server-side token revocation",
 );
 

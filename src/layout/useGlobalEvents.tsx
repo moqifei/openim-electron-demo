@@ -37,6 +37,10 @@ import {
   getConversationIDByMsg,
   initStore,
 } from "@/utils/imCommon";
+import {
+  ensureIMSDKServer,
+  waitForPendingIMSDKLogout,
+} from "@/utils/imSessionLifecycle";
 import { initReadVisibilityMonitor } from "@/utils/readVisibility";
 import { canAutoMarkConversationAsRead } from "@/utils/readVisibility";
 import { ensureServerEnvironmentSelected } from "@/utils/serverEnvironment";
@@ -171,22 +175,28 @@ export function useGlobalEvent() {
     const IMUserID = (await getIMUserID()) as string;
     try {
       await ensureServerEnvironmentSelected(true);
+      await waitForPendingIMSDKLogout();
       const host = getIMHost();
       const apiAddr = `http://${host}:10002`;
       // WS 端口迁移兼容：优先探测 20001（行内标准化端口），不可达则回退 10001（遗留端口）
       const wsPort = await resolveImWsPort(host);
       const wsAddr = `ws://${host}:${wsPort}`;
       if (window.electronAPI) {
-        await IMSDK.initSDK({
-          platformID: window.electronAPI?.getPlatform() ?? 5,
-          apiAddr,
-          wsAddr,
-          dataDir: window.electronAPI.getDataPath("sdkResources") || "./",
-          logFilePath: window.electronAPI.getDataPath("logsPath") || "./",
-          logLevel: LogLevel.Debug,
-          isLogStandardOutput: false,
-          systemType: "electron",
-        });
+        await ensureIMSDKServer(
+          `${apiAddr}|${wsAddr}`,
+          () => IMSDK.unInitSDK(),
+          () =>
+            IMSDK.initSDK({
+              platformID: window.electronAPI?.getPlatform() ?? 5,
+              apiAddr,
+              wsAddr,
+              dataDir: window.electronAPI.getDataPath("sdkResources") || "./",
+              logFilePath: window.electronAPI.getDataPath("logsPath") || "./",
+              logLevel: LogLevel.Debug,
+              isLogStandardOutput: false,
+              systemType: "electron",
+            }),
+        );
         await IMSDK.login({
           userID: IMUserID,
           token: IMToken,

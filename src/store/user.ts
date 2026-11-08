@@ -6,6 +6,7 @@ import { getADDepartmentList, searchADMembers } from "@/api/organization";
 import { IMSDK } from "@/layout/MainContentWrap";
 import router from "@/routes";
 import { feedbackToast } from "@/utils/common";
+import { startIMSDKLogout } from "@/utils/imSessionLifecycle";
 import { DEFAULT_SCREENSHOT_SHORTCUT } from "@/utils/screenshotShortcut";
 import {
   clearIMProfile,
@@ -195,12 +196,14 @@ export const useUserStore = create<UserStore>()((set, get) => ({
   },
   userLogout: async (force?: boolean, manual?: boolean) => {
     if (!force) {
-      await logoutSession();
-      void IMSDK.logout().catch((error) => {
-        if (!isIgnorableLogoutError(error)) {
-          console.warn("logout sdk error", error);
-        }
-      });
+      const serverLogout = logoutSession();
+      void startIMSDKLogout(
+        () => IMSDK.logout(),
+        (error) => {
+          if (!isIgnorableLogoutError(error)) console.warn("logout sdk error", error);
+        },
+      );
+      await serverLogout;
     }
     if (manual) markManualLogout();
     await clearIMProfile();

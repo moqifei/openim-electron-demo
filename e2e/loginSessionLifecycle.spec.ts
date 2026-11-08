@@ -33,9 +33,103 @@ test("does not send a previous server token with an anonymous login request", ()
   expect(request).toContain("if (!isLoginRequest(config.url))");
 });
 
+test("reinitializes the SDK after the previous logout when the server changes", () => {
+  const globalEvents = read("src/layout/useGlobalEvents.tsx");
+
+  expect(globalEvents).toContain("await waitForPendingIMSDKLogout()");
+  expect(globalEvents).toContain("await ensureIMSDKServer(");
+  expect(globalEvents.indexOf("await waitForPendingIMSDKLogout()")).toBeLessThan(
+    globalEvents.indexOf("await ensureIMSDKServer("),
+  );
+  expect(globalEvents).toContain("() => IMSDK.unInitSDK()");
+});
+
+test("shares the pending SDK logout with a subsequent login", async () => {
+  let finishLogout!: () => void;
+  const pendingLogout = new Promise<void>((resolve) => (finishLogout = resolve));
+  const calls: string[] = [];
+  const source = ts.transpileModule(read("src/utils/imSessionLifecycle.ts"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const exports: Record<string, unknown> = {};
+  new Function("exports", source)(exports);
+  const { startIMSDKLogout, waitForPendingIMSDKLogout } = exports as {
+    startIMSDKLogout: (
+      logout: () => Promise<void>,
+      onError: (error: unknown) => void,
+    ) => Promise<void>;
+    waitForPendingIMSDKLogout: () => Promise<void>;
+  };
+
+  const first = startIMSDKLogout(
+    () => {
+      calls.push("first logout");
+      return pendingLogout;
+    },
+    () => calls.push("logout error"),
+  );
+  const second = startIMSDKLogout(
+    () => {
+      calls.push("second logout");
+      return Promise.resolve();
+    },
+    () => calls.push("logout error"),
+  );
+  let waitCompleted = false;
+  const wait = waitForPendingIMSDKLogout().then(() => {
+    waitCompleted = true;
+  });
+
+  expect(first).toBe(second);
+  expect(calls).toEqual(["first logout"]);
+  await new Promise(setImmediate);
+  expect(waitCompleted).toBe(false);
+
+  finishLogout();
+  await Promise.all([first, second, wait]);
+  expect(waitCompleted).toBe(true);
+  expect(waitForPendingIMSDKLogout()).toBeUndefined();
+});
+
+test("only uninitializes the native SDK when its server changes", async () => {
+  const source = ts.transpileModule(read("src/utils/imSessionLifecycle.ts"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const exports: Record<string, unknown> = {};
+  new Function("exports", source)(exports);
+  const { ensureIMSDKServer } = exports as {
+    ensureIMSDKServer: (
+      serverKey: string,
+      unInitSDK: () => Promise<unknown>,
+      initSDK: () => Promise<unknown>,
+    ) => Promise<void>;
+  };
+  const calls: string[] = [];
+
+  await ensureIMSDKServer(
+    "http://server-a:10002|ws://server-a:20001",
+    async () => calls.push("uninit"),
+    async () => calls.push("init a"),
+  );
+  await ensureIMSDKServer(
+    "http://server-a:10002|ws://server-a:20001",
+    async () => calls.push("uninit"),
+    async () => calls.push("init a again"),
+  );
+  await ensureIMSDKServer(
+    "http://server-b:10002|ws://server-b:20001",
+    async () => calls.push("uninit"),
+    async () => calls.push("init b"),
+  );
+
+  expect(calls).toEqual(["init a", "uninit", "init b"]);
+});
+
 test("returns to login after server revocation without waiting for or uninitializing the SDK", async () => {
   const calls: string[] = [];
+  let finishServerLogout!: () => void;
   let finishSdkLogout!: () => void;
+  const serverLogout = new Promise<void>((resolve) => (finishServerLogout = resolve));
   const sdkLogout = new Promise<void>((resolve) => (finishSdkLogout = resolve));
   const state = {
     getState: () => ({ clearContactStore: () => calls.push("clear contacts") }),
@@ -53,9 +147,18 @@ test("returns to login after server revocation without waiting for or uninitiali
       },
     },
     "@/api/login": {
-      logoutSession: async () => calls.push("server logout"),
+      logoutSession: () => {
+        calls.push("server logout");
+        return serverLogout;
+      },
     },
     "@/api/organization": {},
+    "@/utils/imSessionLifecycle": {
+      startIMSDKLogout: (
+        logout: () => Promise<void>,
+        onError: (error: unknown) => void,
+      ) => logout().catch(onError),
+    },
     "@/layout/MainContentWrap": {
       IMSDK: {
         logout: () => {
@@ -95,9 +198,17 @@ test("returns to login after server revocation without waiting for or uninitiali
   };
 
   let completed = false;
-  const logout = userStore.getState().userLogout(false, true).then(() => {
-    completed = true;
-  });
+  const logout = userStore
+    .getState()
+    .userLogout(false, true)
+    .then(() => {
+      completed = true;
+    });
+  await new Promise(setImmediate);
+  expect(calls).toEqual(["server logout", "sdk logout"]);
+  expect(completed).toBe(false);
+
+  finishServerLogout();
   await new Promise(setImmediate);
   expect(completed).toBe(true);
   expect(calls).toEqual([
