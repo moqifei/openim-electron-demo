@@ -30,7 +30,10 @@ import { useConversationStore, useUserStore } from "@/store";
 import { useContactStore } from "@/store/contact";
 import { feedbackToast } from "@/utils/common";
 import { getIMHost, getIMWsPort } from "@/utils/config";
-import { isConversationDoNotDisturb } from "@/utils/conversationNotification";
+import {
+  isConversationDoNotDisturb,
+  isMessageMentioningCurrentUser,
+} from "@/utils/conversationNotification";
 import emitter from "@/utils/events";
 import {
   getConversationContent,
@@ -486,7 +489,14 @@ export function useGlobalEvent() {
     const conversation = useConversationStore
       .getState()
       .conversationList.find((item) => item.conversationID === messageConversationID);
-    if (conversation && isConversationDoNotDisturb(conversation)) return;
+    const selfID = useUserStore.getState().selfInfo.userID;
+    if (
+      conversation &&
+      isConversationDoNotDisturb(conversation) &&
+      !isMessageMentioningCurrentUser(message, selfID)
+    ) {
+      return;
+    }
     const title =
       conversation?.showName ||
       (message.sessionType === SessionType.Group ||

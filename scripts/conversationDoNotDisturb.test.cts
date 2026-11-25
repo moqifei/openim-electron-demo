@@ -1,14 +1,19 @@
 const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
-const { MessageReceiveOptType, SessionType } = require("@openim/wasm-client-sdk");
+const {
+  MessageReceiveOptType,
+  MessageType,
+  SessionType,
+} = require("@openim/wasm-client-sdk");
 
 const read = (filePath: string) =>
   fs.readFileSync(path.join(process.cwd(), filePath), "utf8");
 
-const { isConversationDoNotDisturb } = require(
-  "../src/utils/conversationNotification.ts",
-);
+const {
+  isConversationDoNotDisturb,
+  isMessageMentioningCurrentUser,
+} = require("../src/utils/conversationNotification.ts");
 
 assert.equal(
   isConversationDoNotDisturb({ recvMsgOpt: MessageReceiveOptType.Normal }),
@@ -19,16 +24,43 @@ assert.equal(
   true,
 );
 assert.equal(isConversationDoNotDisturb(undefined), false);
-
-const groupSettings = read(
-  "src/pages/chat/queryChat/GroupSetting/GroupSettings.tsx",
+assert.equal(
+  isMessageMentioningCurrentUser(
+    { contentType: MessageType.AtTextMessage, atTextElem: { atUserList: ["self"] } },
+    "self",
+  ),
+  true,
 );
+assert.equal(
+  isMessageMentioningCurrentUser(
+    {
+      contentType: MessageType.AtTextMessage,
+      atTextElem: { atUserList: ["AtAllTag"] },
+    },
+    "self",
+  ),
+  true,
+);
+assert.equal(
+  isMessageMentioningCurrentUser(
+    { contentType: MessageType.AtTextMessage, atTextElem: { isAtSelf: true } },
+    "self",
+  ),
+  true,
+);
+assert.equal(
+  isMessageMentioningCurrentUser(
+    { contentType: MessageType.TextMessage, atTextElem: { atUserList: ["self"] } },
+    "self",
+  ),
+  false,
+);
+
+const groupSettings = read("src/pages/chat/queryChat/GroupSetting/GroupSettings.tsx");
 const groupSettingsHook = read(
   "src/pages/chat/queryChat/GroupSetting/useGroupSettings.tsx",
 );
-const conversationItem = read(
-  "src/pages/chat/ConversationSider/ConversationItem.tsx",
-);
+const conversationItem = read("src/pages/chat/ConversationSider/ConversationItem.tsx");
 const globalEvents = read("src/layout/useGlobalEvents.tsx");
 
 assert.ok(
@@ -70,6 +102,10 @@ assert.ok(
 
 assert.ok(
   globalEvents.includes("isConversationDoNotDisturb") &&
+    globalEvents.includes("isMessageMentioningCurrentUser") &&
+    /isConversationDoNotDisturb\(conversation\)[\s\S]*?!isMessageMentioningCurrentUser\(message, selfID\)/.test(
+      globalEvents,
+    ) &&
     /const conversation = useConversationStore[\s\S]*?isConversationDoNotDisturb\(conversation\)[\s\S]*?requestMainWindowAttention/.test(
       globalEvents,
     ),
@@ -82,9 +118,7 @@ assert.ok(
   "shake side effects should use the same do-not-disturb policy",
 );
 assert.ok(
-  /handleNewMessage\(message\);\s*notifyIncomingMessage\(message\);/.test(
-    globalEvents,
-  ),
+  /handleNewMessage\(message\);\s*notifyIncomingMessage\(message\);/.test(globalEvents),
   "messages should still be processed before reminder filtering",
 );
 
