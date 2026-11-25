@@ -98,12 +98,12 @@ const getDownloadDirectory = () => {
 
 const getSaveAsDirectory = () => {
   const rememberedPath = store.get("lastSaveAsDirectory");
-  if (
-    typeof rememberedPath === "string" &&
-    path.isAbsolute(rememberedPath) &&
-    fs.existsSync(rememberedPath)
-  ) {
-    return rememberedPath;
+  if (typeof rememberedPath === "string" && path.isAbsolute(rememberedPath)) {
+    try {
+      if (fs.statSync(rememberedPath).isDirectory()) return rememberedPath;
+    } catch {
+      // The remembered directory may have been removed or become inaccessible.
+    }
   }
   return getDownloadDirectory();
 };

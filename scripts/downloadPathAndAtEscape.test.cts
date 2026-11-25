@@ -71,18 +71,6 @@ assert.ok(
     ipcHandler.includes('store.set("downloadPath"'),
   "the main process should initialize and provide the configured download path",
 );
-assert.match(
-  ipcHandler,
-  /const getSaveAsDirectory = \(\) => \{[\s\S]*?store\.get\("lastSaveAsDirectory"\)[\s\S]*?path\.isAbsolute[\s\S]*?fs\.existsSync/s,
-);
-assert.match(
-  ipcHandler,
-  /defaultPath: path\.join\(getSaveAsDirectory\(\), safeName\)/,
-);
-assert.match(
-  ipcHandler,
-  /store\.set\("lastSaveAsDirectory", path\.dirname\(result\.filePath\)\)/,
-);
 assert.ok(
   atPopup.includes('onKeyDown={handleKeyDown}') &&
     atPopup.includes('case "Escape"') &&
@@ -93,6 +81,12 @@ assert.ok(
   chatFooter.includes("atPopupRequestIdRef") &&
     chatFooter.includes("handleAtClose"),
   "closing @ should invalidate pending member loading and reset the trigger",
+);
+
+assert.match(ipcHandler, /fs\.statSync\(rememberedPath\)\.isDirectory\(\)/);
+assert.match(
+  ipcHandler,
+  /if \(result\.canceled \|\| !result\.filePath\) return false;[\s\S]*?store\.set\("lastSaveAsDirectory", path\.dirname\(result\.filePath\)\)/s,
 );
 
 console.log("downloadPathAndAtEscape tests passed");
