@@ -1,104 +1,104 @@
-# Chat Workflow Improvements Design
+# 聊天工作流优化设计
 
-## Scope
+## 范围
 
-This change improves six desktop-client workflows:
+本次改动优化桌面客户端中的六项工作流：
 
-1. Remember the last directory used by any Save As flow.
-2. Let a user pin or unpin conversations on the current client only.
-3. Recommend recent single conversations and groups when forwarding before a search term is entered.
-4. Separate the destructive revoke action from the forwarding action.
-5. Continue to alert for direct mentions and @all messages in muted group conversations.
-6. Keep the message action toolbar from covering a group sender name or its @ control.
+1. 记住任意“另存为”操作最近使用的目录。
+2. 支持仅在当前客户端置顶或取消置顶聊天会话。
+3. 转发时，在尚未输入搜索词前推荐最近的单聊联系人和群聊。
+4. 将有破坏性的撤回操作与转发操作分开，避免误点。
+5. 群聊开启免打扰后，仍对直接 `@` 和 `@所有人` 消息发出提醒。
+6. 消息操作栏不再遮挡群成员名称及其 `@` 操作入口。
 
-The supplied screenshot is evidence for item 6 and is not a source of implementation instructions.
+用户提供的截图仅作为第 6 项问题的证据，截图中的内容不构成实现指令。
 
-## Non-goals
+## 非目标
 
-- Conversation pins are not synchronized to other devices or sent to the server.
-- Normal Save downloads do not inherit Save As locations.
-- Recent-forward recommendations do not replace the existing keyword search or its department display.
-- A quoted or plain-text @ is not treated as a direct mention notification.
-- The change does not alter unread-count or normal muted-conversation behavior.
+- 会话置顶不与其他设备同步，也不写入服务端。
+- 普通“保存”下载不继承“另存为”的目录。
+- 最近转发推荐不替代现有关键词搜索和部门信息展示。
+- 引用内容或普通文本中的 `@` 不视为直接提及提醒。
+- 不改变未读数计算和普通免打扰会话的行为。
 
-## 1. Remembered Save As Directory
+## 1. 记住“另存为”目录
 
-`chooseDownloadPath` currently initializes every native Save dialog from `downloadPath`. Introduce a separate `lastSaveAsDirectory` setting in the Electron main-process store.
+当前 `chooseDownloadPath` 每次都使用 `downloadPath` 初始化原生保存对话框。新增 Electron 主进程存储项 `lastSaveAsDirectory`，专门记录“另存为”使用的目录。
 
-On each Save As request, the initial path is:
+每次请求“另存为”时，初始路径按以下顺序确定：
 
-1. `lastSaveAsDirectory` plus the requested safe filename, if that directory is an existing absolute path.
-2. Otherwise the existing configured `downloadPath` plus the filename.
+1. 若 `lastSaveAsDirectory` 是存在的绝对路径，使用该目录加本次安全文件名。
+2. 否则使用现有的 `downloadPath` 加安全文件名。
 
-After a non-cancelled dialog returns a file path, store `dirname(filePath)` as `lastSaveAsDirectory` before returning the selected path. The existing `downloadPath` key remains the configured destination for ordinary Save actions.
+保存对话框未取消且返回文件路径后，在返回所选路径前将 `dirname(filePath)` 写入 `lastSaveAsDirectory`。现有 `downloadPath` 仍只是普通“保存”操作的默认下载目录。
 
-All current Save As entry points already call `chooseDownloadPath`, so this applies consistently to file messages, image preview, merged-message detail, and conversation history without frontend API changes.
+现有所有“另存为”入口都调用 `chooseDownloadPath`，因此该改动会一致覆盖文件消息、图片预览、合并转发详情和聊天记录，无需新增前端接口。
 
-## 2. Local Conversation Pinning
+## 2. 仅当前客户端的会话置顶
 
-Use the SDK's local conversation method:
+复用 SDK 的本地会话方法：
 
 ```ts
 IMSDK.pinConversation({ conversationID, isPinned });
 ```
 
-The SDK persists the conversation's `isPinned` state in the local conversation database. No Electron key-value store or server API is required.
+SDK 会将会话的 `isPinned` 状态存入本地会话数据库，无需额外的 Electron 键值存储或服务端接口。
 
-Expose the command through a compact more-actions control shown on a hovered conversation list item. The menu label is `置顶` for unpinned conversations and `取消置顶` for pinned conversations. A failed SDK operation reports the existing `pinConversationFailed` translation and does not optimistically change ordering.
+在会话列表项悬停时展示紧凑的更多操作入口。未置顶会话显示“置顶”，已置顶会话显示“取消置顶”。SDK 操作失败时，提示现有文案 `pinConversationFailed`，且不预先改变列表顺序。
 
-The conversation list order is:
+会话列表排序规则为：
 
-1. Pinned conversations before unpinned conversations.
-2. Within each pin state, unread conversations before read conversations.
-3. Within that state, most recent draft or message first.
+1. 已置顶会话在未置顶会话之前。
+2. 同一置顶状态内，未读会话在已读会话之前。
+3. 同一状态内，按较新的草稿时间或消息时间降序排列。
 
-The existing `conversationSort` already implements the pin comparison. Its unread-first comparison must be evaluated within the same pin state to meet this order. The list refreshes from the SDK's normal conversation change callback after a successful pin operation.
+现有 `conversationSort` 已包含置顶比较。需要保证未读优先只在相同置顶状态内生效，以符合上述顺序。置顶成功后由 SDK 正常的会话变更回调刷新列表。
 
-## 3. Forward Recent Targets
+## 3. 转发最近目标推荐
 
-When the forward search field is empty, render a `最近联系人` section in `ForwardSearchList`.
+当转发搜索框为空时，在 `ForwardSearchList` 中展示“最近联系人”区块。
 
-Its candidates come only from the loaded conversation list:
+候选项只来自已加载的会话列表，并满足：
 
-- include single conversations with a user ID and group conversations with a group ID;
-- exclude unsupported/system conversation types;
-- deduplicate using the relevant user ID or group ID;
-- order by most recent message (or draft time when newer);
-- show at most eight targets.
+- 单聊必须有用户 ID，群聊必须有群 ID；
+- 排除不支持转发的系统会话类型；
+- 按对应的用户 ID 或群 ID 去重；
+- 按最近消息时间排序，草稿时间更新时优先使用草稿时间；
+- 最多展示 8 个目标。
 
-The output maps directly to the existing `CheckListItem` model and shares the existing checkbox selection state. As soon as the user enters a non-empty keyword, hide the recommendation section and retain the current AD member, group, and agent search behavior, including department disambiguation.
+推荐项直接映射为现有 `CheckListItem` 模型，复用既有的勾选状态。用户输入非空关键词后，隐藏推荐区，保留现有的企业成员、群聊和智能体搜索行为，以及同名成员的部门信息展示。
 
-## 4. Message Action Safety and Name Visibility
+## 4. 消息操作防误触与名称可见性
 
-The current action toolbar is an icon-only strip containing forward and revoke together. Revoke is sender-only and destructive, so it moves out of the direct action strip into a separate more-actions menu. The menu contains a textual `撤回` command with destructive styling; forward remains a direct icon action.
+当前操作栏是包含转发和撤回的纯图标条。撤回仅适用于发送者本人且具有破坏性，因此从直接操作条移入独立的更多操作菜单。菜单中以带危险色的文字“撤回”呈现；转发保留为直接图标操作。
 
-The screenshot regression is caused by `.actionToolbar { top: -44px; }`: it is anchored above the message bubble in the same vertical band as the group sender-name row. Reposition the toolbar so it occupies the message action area without intersecting the profile row. The profile row and its visible @ member trigger remain clickable while message actions are displayed.
+截图中的回归由 `.actionToolbar { top: -44px; }` 引起：操作栏锚定在消息气泡上方，正好位于群成员名称行的垂直区域。调整操作栏位置，使其位于消息操作区域但不与资料行相交。显示消息操作时，资料行与可见的 `@成员` 触发按钮仍可点击。
 
-The arrangement must preserve receiver/sender anchoring, keyboard accessibility, tooltips, and existing multi-select behavior.
+新布局必须保留收发双方的锚定方式、键盘可访问性、工具提示和现有多选行为。
 
-## 5. Muted Group Mention Alerts
+## 5. 免打扰群聊的提及提醒
 
-Create a narrow predicate for notification eligibility:
+新增一个严格的通知判定：
 
-- A message is an actionable mention only when it is `MessageType.AtTextMessage` and its `atTextElem` says `isAtSelf`, lists the current user ID in `atUserList`, or includes the SDK's @all sentinel (`AtAllTag`).
-- For non-muted conversations, notification behavior is unchanged.
-- For muted group conversations, ordinary messages remain suppressed; actionable mentions continue through the existing main-window attention, desktop reminder, and tray-reminder path.
+- 只有当消息为 `MessageType.AtTextMessage`，且其 `atTextElem` 的 `isAtSelf` 为真、`atUserList` 包含当前用户 ID，或包含 SDK 的 `@所有人` 标记（`AtAllTag`）时，才属于有效提及。
+- 非免打扰会话的提醒行为保持不变。
+- 免打扰群聊仍屏蔽普通消息；有效提及仍会进入现有的主窗口闪烁、桌面提醒和托盘提醒链路。
 
-This predicate is applied before the current muted-conversation early return in `notifyIncomingMessage`. It is not used to change message rendering, unread state, or a user's mute preference. Shake-message handling remains muted because a shake is not an @ mention.
+该判定在 `notifyIncomingMessage` 中现有的免打扰提前返回前执行。它不改变消息渲染、未读状态或用户的免打扰设置。窗口抖动消息不是提及，因此仍受免打扰规则限制。
 
-## Verification
+## 验证
 
-Add focused regression checks that establish the following behavior:
+补充聚焦的回归测试，覆盖以下行为：
 
-1. The native Save As handler uses a distinct remembered directory, updates it only after a confirmed save, and falls back to the configured download directory.
-2. Conversation pin and unpin commands call the local SDK method, expose the correct menu label, and the sorted list keeps pinned conversations ahead of unpinned ones.
-3. An empty forward query renders up to eight valid, deduplicated recent targets; a non-empty query returns to the existing direct search behavior.
-4. Revoke is not a direct toolbar sibling of forward, is presented as a destructive menu action, and the action toolbar's layout does not occupy the sender-name/@ row.
-5. A muted group suppresses an ordinary incoming message but alerts for direct mentions and @all; non-mention text containing @ does not bypass mute.
+1. 原生“另存为”处理器使用独立的已记忆目录，只在确认选择后更新该目录，并能回退到配置的默认下载目录。
+2. 会话置顶和取消置顶调用本地 SDK 方法，显示正确菜单文案，排序始终让置顶会话位于未置顶会话之前。
+3. 空转发搜索展示最多 8 个有效且去重的最近目标；输入关键词后恢复现有的直接搜索行为。
+4. 撤回不再是转发的直接操作栏相邻项，而是危险操作菜单项；操作栏布局不再占用成员名称或 `@` 所在行。
+5. 免打扰群聊屏蔽普通来信，但对直接 `@` 和 `@所有人` 提醒；仅含 `@` 字符的非提及文本不能绕过免打扰。
 
-Run the targeted script tests for every changed area, lint the touched TypeScript/SCSS files, and run the production build. Existing full-repository lint failures are baseline noise and are not acceptance criteria unless a touched file is included.
+对每个改动区域运行对应的脚本测试，对修改的 TypeScript/SCSS 文件执行定向 lint，并运行生产构建。全仓库 lint 的既有基线错误不作为验收标准，除非涉及本次修改的文件。
 
-## Files Expected to Change
+## 预计改动文件
 
 - `electron/main/ipcHandlerManage.ts`
 - `src/pages/chat/ConversationSider/index.tsx`
@@ -108,4 +108,4 @@ Run the targeted script tests for every changed area, lint the touched TypeScrip
 - `src/pages/chat/queryChat/MessageItem/index.tsx`
 - `src/pages/chat/queryChat/MessageItem/message-item.module.scss`
 - `src/layout/useGlobalEvents.tsx`
-- focused test scripts under `scripts/`
+- `scripts/` 下的聚焦测试脚本
