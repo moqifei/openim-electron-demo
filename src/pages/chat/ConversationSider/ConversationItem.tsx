@@ -1,10 +1,11 @@
-import { BellOutlined, EditOutlined } from "@ant-design/icons";
+import { BellOutlined, EditOutlined, MoreOutlined } from "@ant-design/icons";
 import { SessionType } from "@openim/wasm-client-sdk";
 import type {
   ConversationItem,
   ConversationItem as ConversationItemType,
   MessageItem,
 } from "@openim/wasm-client-sdk/lib/types/entity";
+import { Dropdown } from "antd";
 import clsx from "clsx";
 import { t } from "i18next";
 import { memo, useMemo } from "react";
@@ -15,7 +16,7 @@ import { getCleanText } from "@/components/CKEditor/utils";
 import OIMAvatar from "@/components/OIMAvatar";
 import { useContactStore, useConversationStore } from "@/store";
 import { isAgentConversation } from "@/utils/agentConversation";
-import { formatPlainTextAsHtml } from "@/utils/common";
+import { feedbackToast, formatPlainTextAsHtml } from "@/utils/common";
 import { isConversationDoNotDisturb } from "@/utils/conversationNotification";
 import { isDigitalTwinMessage } from "@/utils/digitalTwinMessage";
 import emitter from "@/utils/events";
@@ -31,6 +32,8 @@ interface IConversationProps {
   isActive: boolean;
   conversation: ConversationItemType;
   digitalTwinSummary?: DigitalTwinReplySummary;
+  isPinned?: boolean;
+  onSetPinned?: (conversationID: string, isPinned: boolean) => Promise<void>;
 }
 
 const formatUnreadCount = (count: number) => (count > 99 ? "99+" : String(count));
@@ -41,6 +44,8 @@ const ConversationItem = ({
   isActive,
   conversation,
   digitalTwinSummary,
+  isPinned,
+  onSetPinned,
 }: IConversationProps) => {
   const navigate = useNavigate();
   const updateCurrentConversation = useConversationStore(
@@ -127,6 +132,7 @@ const ConversationItem = ({
     <div
       className={clsx(
         styles["conversation-item"],
+        isPinned && styles["conversation-item-pined"],
         isActive &&
           "!bg-[var(--primary-active)] before:absolute before:left-0 before:top-1/2 before:h-6 before:w-1 before:-translate-y-1/2 before:rounded-r-md before:bg-[var(--primary)]",
       )}
@@ -191,6 +197,39 @@ const ConversationItem = ({
             <div className="text-xs text-[var(--text-placeholder)]">
               {latestMessageTime}
             </div>
+            {onSetPinned && (
+              <Dropdown
+                trigger={["click"]}
+                menu={{
+                  items: [
+                    {
+                      key: "pin",
+                      label: isPinned
+                        ? t("placeholder.removeSticky")
+                        : t("placeholder.sticky"),
+                    },
+                  ],
+                  onClick: ({ domEvent }) => {
+                    domEvent.stopPropagation();
+                    void onSetPinned(conversation.conversationID, !isPinned).catch(
+                      (error: unknown) => {
+                        feedbackToast({ error, msg: t("toast.pinConversationFailed") });
+                      },
+                    );
+                  },
+                }}
+              >
+                <button
+                  type="button"
+                  className={styles["conversation-item-more"]}
+                  aria-label={t("placeholder.more")}
+                  aria-haspopup="menu"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <MoreOutlined aria-hidden="true" />
+                </button>
+              </Dropdown>
+            )}
           </div>
         </div>
 

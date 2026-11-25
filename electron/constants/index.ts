@@ -16,6 +16,8 @@ export const IpcRenderToMain = {
   setKeyStore: "setKeyStore",
   getKeyStore: "getKeyStore",
   getKeyStoreSync: "getKeyStoreSync",
+  getPinnedConversationIDs: "getPinnedConversationIDs",
+  setConversationPinned: "setConversationPinned",
   updateScreenshotShortcut: "updateScreenshotShortcut",
   showInputContextMenu: "showInputContextMenu",
   getDataPath: "getDataPath",

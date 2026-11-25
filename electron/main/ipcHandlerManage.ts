@@ -111,6 +111,9 @@ const getSaveAsDirectory = () => {
 const getKeyStoreValue = (key: string) =>
   key === "downloadPath" ? getDownloadDirectory() : store.get(key);
 
+const getPinnedConversationIDsByScope = () =>
+  store.get("pinnedConversationIDs", {}) as Record<string, string[]>;
+
 const openLocalPath = async (filePath: string) => {
   if (process.platform === "linux") {
     const systemEnv = { ...process.env };
@@ -382,6 +385,25 @@ export const setIpcMainListener = () => {
   ipcMain.on(IpcRenderToMain.getKeyStoreSync, (e, { key }) => {
     e.returnValue = getKeyStoreValue(key);
   });
+  ipcMain.handle(IpcRenderToMain.getPinnedConversationIDs, (_, scope: string) => {
+    return getPinnedConversationIDsByScope()[scope] ?? [];
+  });
+  ipcMain.handle(
+    IpcRenderToMain.setConversationPinned,
+    (_, scope: string, conversationID: string, isPinned: boolean) => {
+      const pinnedByScope = getPinnedConversationIDsByScope();
+      const pinned = new Set(pinnedByScope[scope]);
+      if (isPinned) {
+        pinned.add(conversationID);
+      } else {
+        pinned.delete(conversationID);
+      }
+      store.set("pinnedConversationIDs", {
+        ...pinnedByScope,
+        [scope]: [...pinned],
+      });
+    },
+  );
   ipcMain.handle(
     IpcRenderToMain.updateScreenshotShortcut,
     (_, shortcut: unknown) => updateScreenshotShortcut(shortcut),

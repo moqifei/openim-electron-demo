@@ -422,6 +422,7 @@ export const initStore = () => {
 export const conversationSort = (
   conversationList: ConversationItem[],
   originalList?: ConversationItem[],
+  pinnedConversationIDs?: ReadonlySet<string>,
 ) => {
   const listWithIndex = conversationList.map((item, index) => ({
     ...item,
@@ -439,30 +440,29 @@ export const conversationSort = (
   });
 
   filterArr.sort((a, b) => {
+    const aPinned = pinnedConversationIDs?.has(a.conversationID);
+    const bPinned = pinnedConversationIDs?.has(b.conversationID);
+    if (aPinned !== bPinned) {
+      return aPinned ? -1 : 1;
+    }
+
     const aUnread = a.unreadCount > 0;
     const bUnread = b.unreadCount > 0;
     if (aUnread !== bUnread) {
       return aUnread ? -1 : 1;
     }
 
-    if (a.isPinned === b.isPinned) {
-      const aCompare =
-        a.draftTextTime > a.latestMsgSendTime ? a.draftTextTime : a.latestMsgSendTime;
-      const bCompare =
-        b.draftTextTime > b.latestMsgSendTime ? b.draftTextTime : b.latestMsgSendTime;
-      if (aCompare > bCompare) {
-        return -1;
-      } else if (aCompare < bCompare) {
-        return 1;
-      } else {
-        if (!originalList) return 0;
-        return a.originalIndex - b.originalIndex;
-      }
-    } else if (a.isPinned && !b.isPinned) {
+    const aCompare =
+      a.draftTextTime > a.latestMsgSendTime ? a.draftTextTime : a.latestMsgSendTime;
+    const bCompare =
+      b.draftTextTime > b.latestMsgSendTime ? b.draftTextTime : b.latestMsgSendTime;
+    if (aCompare > bCompare) {
       return -1;
-    } else {
+    } else if (aCompare < bCompare) {
       return 1;
     }
+    if (!originalList) return 0;
+    return a.originalIndex - b.originalIndex;
   });
 
   return filterArr.map(({ originalIndex, ...rest }) => rest);

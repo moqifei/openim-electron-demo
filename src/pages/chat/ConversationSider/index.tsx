@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { t } from "i18next";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Virtuoso, VirtuosoHandle } from "react-virtuoso";
 
@@ -8,6 +8,7 @@ import sync from "@/assets/images/common/sync.png";
 import sync_error from "@/assets/images/common/sync_error.png";
 import FlexibleSider from "@/components/FlexibleSider";
 import { useConversationStore, useUserStore } from "@/store";
+import { getIMHost } from "@/utils/config";
 import { conversationSort } from "@/utils/imCommon";
 
 import ConversationItemComp from "./ConversationItem";
@@ -55,12 +56,44 @@ const ConnectBar = () => {
   );
 };
 
-const ConversationSider = () => {
+const ConversationList = ({ pinScope }: { pinScope: string }) => {
+  const api = window.electronAPI;
   const { conversationID } = useParams();
   const conversationList = useConversationStore((state) => state.conversationList);
+  const [pinnedConversationIDs, setPinnedConversationIDs] =
+    useState<ReadonlySet<string>>();
+
+  useEffect(() => {
+    if (!api || !pinScope) return;
+
+    let active = true;
+    void api.ipcInvoke<string[]>("getPinnedConversationIDs", pinScope).then(
+      (ids) => {
+        if (active) setPinnedConversationIDs(new Set(ids));
+      },
+      (error) => {
+        console.error("Failed to load locally pinned conversations", error);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [api, pinScope]);
+
+  const setConversationPinned = async (id: string, isPinned: boolean) => {
+    if (!api) return;
+    await api.ipcInvoke("setConversationPinned", pinScope, id, isPinned);
+    setPinnedConversationIDs((previous) => {
+      const next = new Set(previous);
+      if (isPinned) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
   const sortedConversationList = useMemo(
-    () => conversationSort(conversationList),
-    [conversationList],
+    () => conversationSort(conversationList, undefined, pinnedConversationIDs),
+    [conversationList, pinnedConversationIDs],
   );
   const getConversationListByReq = useConversationStore(
     (state) => state.getConversationListByReq,
@@ -98,12 +131,22 @@ const ConversationSider = () => {
               isActive={conversationID === conversation.conversationID}
               conversation={conversation}
               digitalTwinSummary={digitalTwinSummaries[conversation.conversationID]}
+              isPinned={pinnedConversationIDs?.has(conversation.conversationID)}
+              onSetPinned={
+                api && pinnedConversationIDs ? setConversationPinned : undefined
+              }
             />
           )}
         />
       </FlexibleSider>
     </div>
   );
+};
+
+const ConversationSider = () => {
+  const userID = useUserStore((state) => state.selfInfo.userID);
+  const pinScope = userID ? JSON.stringify([getIMHost(), userID]) : "";
+  return <ConversationList key={pinScope} pinScope={pinScope} />;
 };
 
 export default ConversationSider;
