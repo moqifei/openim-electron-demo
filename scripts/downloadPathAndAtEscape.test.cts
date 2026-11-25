@@ -38,8 +38,12 @@ const chatFooter = fs.readFileSync(
 );
 
 assert.ok(
-  fileDownload.includes("filePath") &&
-    fileDownload.includes("filePath: filePath") &&
+  /"downloadFileNative", \{[^}]*\bfilePath(?:\s*:\s*filePath)?,/.test(
+    fileDownload,
+  ) &&
+    /saveDownloadedFile\(\{[^}]*\bfilePath(?:\s*:\s*filePath)?,/.test(
+      fileDownload,
+    ) &&
     !fileDownload.includes("chooseDownloadPath"),
   "downloads should pass an optional selected path without choosing one internally",
 );
@@ -66,6 +70,18 @@ assert.ok(
     ipcHandler.includes('app.getPath("downloads")') &&
     ipcHandler.includes('store.set("downloadPath"'),
   "the main process should initialize and provide the configured download path",
+);
+assert.match(
+  ipcHandler,
+  /const getSaveAsDirectory = \(\) => \{[\s\S]*?store\.get\("lastSaveAsDirectory"\)[\s\S]*?path\.isAbsolute[\s\S]*?fs\.existsSync/s,
+);
+assert.match(
+  ipcHandler,
+  /defaultPath: path\.join\(getSaveAsDirectory\(\), safeName\)/,
+);
+assert.match(
+  ipcHandler,
+  /store\.set\("lastSaveAsDirectory", path\.dirname\(result\.filePath\)\)/,
 );
 assert.ok(
   atPopup.includes('onKeyDown={handleKeyDown}') &&

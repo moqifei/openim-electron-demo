@@ -96,6 +96,18 @@ const getDownloadDirectory = () => {
   return defaultDirectory;
 };
 
+const getSaveAsDirectory = () => {
+  const rememberedPath = store.get("lastSaveAsDirectory");
+  if (
+    typeof rememberedPath === "string" &&
+    path.isAbsolute(rememberedPath) &&
+    fs.existsSync(rememberedPath)
+  ) {
+    return rememberedPath;
+  }
+  return getDownloadDirectory();
+};
+
 const getKeyStoreValue = (key: string) =>
   key === "downloadPath" ? getDownloadDirectory() : store.get(key);
 
@@ -485,10 +497,12 @@ export const setIpcMainListener = () => {
     async (_, { fileName }: { fileName?: string }) => {
       const safeName = path.basename(fileName || "download") || "download";
       const result = await showSaveDialog({
-        defaultPath: path.join(getDownloadDirectory(), safeName),
+        defaultPath: path.join(getSaveAsDirectory(), safeName),
         filters: getDownloadFileFilters(safeName),
       });
-      return result.canceled || !result.filePath ? false : result.filePath;
+      if (result.canceled || !result.filePath) return false;
+      store.set("lastSaveAsDirectory", path.dirname(result.filePath));
+      return result.filePath;
     },
   );
   ipcMain.handle(
