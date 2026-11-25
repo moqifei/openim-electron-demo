@@ -9,12 +9,41 @@ import { create } from "zustand";
 
 import { IMSDK } from "@/layout/MainContentWrap";
 import { feedbackToast } from "@/utils/common";
+import { getIMHost } from "@/utils/config";
 import { conversationSort, isGroupSession } from "@/utils/imCommon";
+import { getIMUserID } from "@/utils/storage";
 
 import { ConversationListUpdateType, ConversationStore } from "./type";
 import { useUserStore } from "./user";
 
 const CONVERSATION_SPLIT_COUNT = 500;
+let conversationPageOffset = 0;
+
+const mergeConversations = (conversations: ConversationItem[]) => {
+  const conversationMap = new Map<string, ConversationItem>();
+  conversations.forEach((conversation) => {
+    conversationMap.set(conversation.conversationID, conversation);
+  });
+  return Array.from(conversationMap.values());
+};
+
+const getPinnedConversations = async (loadedConversations: ConversationItem[]) => {
+  const userID = await getIMUserID();
+  const electronAPI = globalThis.window?.electronAPI;
+  if (!userID || !electronAPI) return [] as ConversationItem[];
+
+  const scope = JSON.stringify([getIMHost(), userID]);
+  const pinnedIDs = await electronAPI.ipcInvoke<string[]>(
+    "getPinnedConversationIDs",
+    scope,
+  );
+  const loadedIDs = new Set(loadedConversations.map((item) => item.conversationID));
+  const missingIDs = Array.from(new Set(pinnedIDs)).filter((id) => !loadedIDs.has(id));
+  if (!missingIDs.length) return [] as ConversationItem[];
+
+  const { data } = await IMSDK.getMultipleConversation(JSON.stringify(missingIDs));
+  return data;
+};
 
 export const useConversationStore = create<ConversationStore>()((set, get) => ({
   conversationList: [],
@@ -56,20 +85,29 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
   getConversationListByReq: async (isOffset?: boolean) => {
     let tmpConversationList = [] as ConversationItem[];
     try {
+      const offset = isOffset ? conversationPageOffset : 0;
       const { data } = await IMSDK.getConversationListSplit({
-        offset: isOffset ? get().conversationList.length : 0,
+        offset,
         count: CONVERSATION_SPLIT_COUNT,
       });
       tmpConversationList = data;
+      conversationPageOffset = offset + data.length;
     } catch (error) {
       feedbackToast({ error, msg: t("toast.getConversationFailed") });
       return true;
     }
-    set((state) => ({
-      conversationList: [
-        ...(isOffset ? state.conversationList : []),
-        ...tmpConversationList,
-      ],
+    const baseList = isOffset ? get().conversationList : [];
+    let nextList = mergeConversations([...baseList, ...tmpConversationList]);
+    try {
+      nextList = mergeConversations([
+        ...nextList,
+        ...(await getPinnedConversations(nextList)),
+      ]);
+    } catch (error) {
+      console.warn("[conversation] get local pinned conversations failed", error);
+    }
+    set(() => ({
+      conversationList: conversationSort(nextList, nextList),
     }));
     return tmpConversationList.length === CONVERSATION_SPLIT_COUNT;
   },
@@ -184,6 +222,7 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
     set(() => ({ editingMessage: msg }));
   },
   clearConversationStore: () => {
+    conversationPageOffset = 0;
     set(() => ({
       conversationList: [],
       currentConversation: undefined,
