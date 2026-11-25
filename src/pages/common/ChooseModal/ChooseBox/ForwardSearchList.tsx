@@ -1,6 +1,8 @@
 import { SearchOutlined } from "@ant-design/icons";
+import { SessionType } from "@openim/wasm-client-sdk";
+import type { ConversationItem } from "@openim/wasm-client-sdk/lib/types/entity";
 import { Empty, Input, InputRef, Spin } from "antd";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { type AgentInfo, searchAgents } from "@/api/login";
 import {
@@ -9,7 +11,9 @@ import {
   searchADMembers,
   type SearchADMembersResp,
 } from "@/api/organization";
+import { useConversationStore } from "@/store";
 import { useContactStore } from "@/store/contact";
+import { isGroupSession } from "@/utils/imCommon";
 import { filterByFuzzyPinyin } from "@/utils/pinyin";
 
 import CheckItem, { CheckListItem } from "./CheckItem";
@@ -68,6 +72,35 @@ const mapAgents = (
     position: "智能体",
   }));
 
+const buildRecentForwardTargets = (
+  conversationList: ConversationItem[],
+): CheckListItem[] => {
+  const seen = new Set<string>();
+  return [...conversationList]
+    .filter((item) =>
+      item.conversationType === SessionType.Single
+        ? Boolean(item.userID)
+        : isGroupSession(item.conversationType) && Boolean(item.groupID),
+    )
+    .sort(
+      (a, b) =>
+        Math.max(b.draftTextTime, b.latestMsgSendTime) -
+        Math.max(a.draftTextTime, a.latestMsgSendTime),
+    )
+    .filter((item) => {
+      const id = item.userID || item.groupID;
+      if (!id || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    })
+    .slice(0, 8)
+    .map((item) => ({
+      ...item,
+      nickname: item.showName,
+      groupName: item.groupID ? item.showName : undefined,
+    }));
+};
+
 const ForwardSearchList = ({ checkClick, isChecked }: ForwardSearchListProps) => {
   const inputRef = useRef<InputRef>(null);
   const requestIdRef = useRef(0);
@@ -76,6 +109,11 @@ const ForwardSearchList = ({ checkClick, isChecked }: ForwardSearchListProps) =>
   const [results, setResults] = useState<CheckListItem[]>([]);
   const [departmentNames, setDepartmentNames] = useState<Record<string, string>>({});
   const groupList = useContactStore((state) => state.groupList);
+  const conversationList = useConversationStore((state) => state.conversationList);
+  const recentTargets = useMemo(
+    () => buildRecentForwardTargets(conversationList),
+    [conversationList],
+  );
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => inputRef.current?.focus());
@@ -202,7 +240,10 @@ const ForwardSearchList = ({ checkClick, isChecked }: ForwardSearchListProps) =>
             <Spin />
           </div>
         )}
-        {results.map((item) => (
+        {!keyword.trim() && recentTargets.length > 0 && (
+          <div className="px-5 pt-2 text-xs text-[var(--sub-text)]">最近联系人</div>
+        )}
+        {(!keyword.trim() ? recentTargets : results).map((item) => (
           <CheckItem
             showCheck
             isChecked={isChecked(item)}
@@ -211,7 +252,7 @@ const ForwardSearchList = ({ checkClick, isChecked }: ForwardSearchListProps) =>
             itemClick={checkClick}
           />
         ))}
-        {!loading && results.length === 0 && (
+        {!loading && keyword.trim() && results.length === 0 && (
           <Empty
             className="mt-[20%]"
             image={Empty.PRESENTED_IMAGE_SIMPLE}

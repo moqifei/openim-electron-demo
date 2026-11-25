@@ -1,11 +1,11 @@
 import {
   CopyOutlined,
   MessageOutlined,
-  RollbackOutlined,
+  MoreOutlined,
   SelectOutlined,
 } from "@ant-design/icons";
 import { MessageItem as MessageItemType, MessageType } from "@openim/wasm-client-sdk";
-import { Checkbox, Tooltip } from "antd";
+import { Checkbox, Dropdown, Tooltip } from "antd";
 import clsx from "clsx";
 import { t } from "i18next";
 import { FC, memo, useEffect, useRef, useState } from "react";
@@ -218,17 +218,6 @@ const MessageItem: FC<IMessageItemProps> = ({
       icon: <SelectOutlined />,
       onClick: () => onMultiSelect?.(message),
     },
-    // 审计要求：仅允许撤销自己发送的消息，群主/管理员/其他人都不能撤销他人的消息。
-    ...(isSender
-      ? [
-          {
-            key: "revoke",
-            label: t("placeholder.revoke"),
-            icon: <RollbackOutlined />,
-            onClick: () => onRevoke?.(message),
-          },
-        ]
-      : []),
   ];
 
   return (
@@ -353,6 +342,35 @@ const MessageItem: FC<IMessageItemProps> = ({
                       </button>
                     </Tooltip>
                   ))}
+                  {isSender && (
+                    <Tooltip title={t("placeholder.more")} placement="top">
+                      <Dropdown
+                        menu={{
+                          items: [
+                            {
+                              key: "revoke",
+                              label: t("placeholder.revoke"),
+                              danger: true,
+                              onClick: ({ domEvent }) => {
+                                domEvent.stopPropagation();
+                                onRevoke?.(message);
+                              },
+                            },
+                          ],
+                        }}
+                        trigger={["click"]}
+                      >
+                        <button
+                          type="button"
+                          aria-label={t("placeholder.more")}
+                          className={styles.actionButton}
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          <MoreOutlined />
+                        </button>
+                      </Dropdown>
+                    </Tooltip>
+                  )}
                 </div>
               )}
             </div>
