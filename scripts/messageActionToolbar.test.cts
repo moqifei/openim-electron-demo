@@ -35,12 +35,12 @@ const senderOverrideMatch = source.match(
 assert.ok(senderOverrideMatch, "sender messages should override toolbar alignment");
 const senderOverride = senderOverrideMatch[1];
 assert.ok(/right:\s*0;/.test(senderOverride));
-assert.match(componentSource, /DeleteOutlined/);
+assert.match(componentSource, /CloseCircleOutlined/);
 assert.match(
   componentSource,
-  /const directActions = \[[\s\S]*?key: "revoke"[\s\S]*?icon: <DeleteOutlined \/>/,
+  /const directActions = \[[\s\S]*?key: "revoke"[\s\S]*?icon: <CloseCircleOutlined \/>/,
 );
 assert.match(componentSource, /hovered && !showAvatarMention/);
-assert.doesNotMatch(componentSource, /MoreOutlined|<Dropdown/);
+assert.doesNotMatch(componentSource, /DeleteOutlined|MoreOutlined|<Dropdown/);
 
 console.log("messageActionToolbar tests passed");

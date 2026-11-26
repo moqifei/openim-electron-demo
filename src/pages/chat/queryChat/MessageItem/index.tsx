@@ -1,6 +1,6 @@
 import {
+  CloseCircleOutlined,
   CopyOutlined,
-  DeleteOutlined,
   MessageOutlined,
   SelectOutlined,
 } from "@ant-design/icons";
@@ -224,7 +224,7 @@ const MessageItem: FC<IMessageItemProps> = ({
           {
             key: "revoke",
             label: t("placeholder.revoke"),
-            icon: <DeleteOutlined />,
+            icon: <CloseCircleOutlined />,
             onClick: () => onRevoke?.(message),
           },
         ]
