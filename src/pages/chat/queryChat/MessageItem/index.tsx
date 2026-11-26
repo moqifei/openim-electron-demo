@@ -1,11 +1,11 @@
 import {
   CopyOutlined,
+  DeleteOutlined,
   MessageOutlined,
-  MoreOutlined,
   SelectOutlined,
 } from "@ant-design/icons";
 import { MessageItem as MessageItemType, MessageType } from "@openim/wasm-client-sdk";
-import { Checkbox, Dropdown, Tooltip } from "antd";
+import { Checkbox, Tooltip } from "antd";
 import clsx from "clsx";
 import { t } from "i18next";
 import { FC, memo, useEffect, useRef, useState } from "react";
@@ -107,13 +107,14 @@ const MessageItem: FC<IMessageItemProps> = ({
     return friend?.remark || friend?.nickname || message.senderNickname;
   });
 
-  const showActions = !disabled && !isMultiSelectActive && hovered;
   const showAvatarMention =
     Boolean(isGroupChat) &&
     !isSender &&
     !disabled &&
     !isMultiSelectActive &&
     mentionHovered;
+  const showActions =
+    !disabled && !isMultiSelectActive && hovered && !showAvatarMention;
 
   const handleMentionMouseEnter = () => {
     if (mentionHoverTimer.current) window.clearTimeout(mentionHoverTimer.current);
@@ -218,6 +219,16 @@ const MessageItem: FC<IMessageItemProps> = ({
       icon: <SelectOutlined />,
       onClick: () => onMultiSelect?.(message),
     },
+    ...(isSender
+      ? [
+          {
+            key: "revoke",
+            label: t("placeholder.revoke"),
+            icon: <DeleteOutlined />,
+            onClick: () => onRevoke?.(message),
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -342,35 +353,6 @@ const MessageItem: FC<IMessageItemProps> = ({
                       </button>
                     </Tooltip>
                   ))}
-                  {isSender && (
-                    <Tooltip title={t("placeholder.more")} placement="top">
-                      <Dropdown
-                        menu={{
-                          items: [
-                            {
-                              key: "revoke",
-                              label: t("placeholder.revoke"),
-                              danger: true,
-                              onClick: ({ domEvent }) => {
-                                domEvent.stopPropagation();
-                                onRevoke?.(message);
-                              },
-                            },
-                          ],
-                        }}
-                        trigger={["click"]}
-                      >
-                        <button
-                          type="button"
-                          aria-label={t("placeholder.more")}
-                          className={styles.actionButton}
-                          onClick={(event) => event.stopPropagation()}
-                        >
-                          <MoreOutlined />
-                        </button>
-                      </Dropdown>
-                    </Tooltip>
-                  )}
                 </div>
               )}
             </div>

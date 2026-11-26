@@ -17,12 +17,12 @@ assert.ok(actionToolbarMatch, "actionToolbar style must exist");
 const actionToolbar = actionToolbarMatch[1];
 
 assert.ok(
-  /left:\s*calc\(100% \+ 8px\);/.test(actionToolbar),
-  "received-message toolbar should open beside, rather than above, the message bubble",
+  /top:\s*-44px;/.test(actionToolbar),
+  "the message toolbar should preserve its established position above the bubble",
 );
 assert.ok(
-  /right:\s*auto;/.test(actionToolbar),
-  "received-message toolbar should not align to the bubble right edge",
+  /left:\s*0;/.test(actionToolbar),
+  "received-message toolbar should preserve its established left alignment",
 );
 
 const zIndexMatch = actionToolbar.match(/z-index:\s*(\d+);/);
@@ -34,14 +34,13 @@ const senderOverrideMatch = source.match(
 );
 assert.ok(senderOverrideMatch, "sender messages should override toolbar alignment");
 const senderOverride = senderOverrideMatch[1];
-assert.ok(/right:\s*calc\(100% \+ 8px\);/.test(senderOverride));
-assert.ok(/left:\s*auto;/.test(senderOverride));
-assert.match(componentSource, /MoreOutlined/);
-assert.match(componentSource, /<Dropdown/);
-assert.match(componentSource, /key: "revoke"/);
-assert.match(componentSource, /danger: true/);
-assert.match(componentSource, /<Tooltip title=\{t\("placeholder\.more"\)\}/);
-assert.match(componentSource, /domEvent\.stopPropagation\(\)/);
-assert.doesNotMatch(componentSource, /RollbackOutlined/);
+assert.ok(/right:\s*0;/.test(senderOverride));
+assert.match(componentSource, /DeleteOutlined/);
+assert.match(
+  componentSource,
+  /const directActions = \[[\s\S]*?key: "revoke"[\s\S]*?icon: <DeleteOutlined \/>/,
+);
+assert.match(componentSource, /hovered && !showAvatarMention/);
+assert.doesNotMatch(componentSource, /MoreOutlined|<Dropdown/);
 
 console.log("messageActionToolbar tests passed");
